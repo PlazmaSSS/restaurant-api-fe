@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Restaurant Management</title>
+    <style>
+        body { font-family: Arial, sans-serif; padding: 20px; max-width: 600px; }
+        .article-card { border: 1px solid #ccc; padding: 10px; margin-bottom: 10px; border-radius: 5px; display: flex; justify-content: space-between; align-items: center;}
+        .form-group { margin-bottom: 10px; }
+        input { padding: 5px; width: 200px; }
+        button { padding: 5px 10px; cursor: pointer; }
+        .btn-add { background-color: #4CAF50; color: white; border: none; border-radius: 3px; padding: 8px 12px; }
+        .btn-delete { background-color: #ff4d4d; color: white; border: none; border-radius: 3px; }
+        .btn-login { background-color: #008CBA; color: white; border: none; border-radius: 3px; padding: 8px 12px; }
+        .login-section { background-color: #f9f9f9; border: 1px solid #ccc; padding: 15px; margin-bottom: 20px; border-radius: 5px; }
+    </style>
+</head>
+<body>
+
+    <!-- Секция авторизации -->
+    <div class="login-section">
+        <h2>Login</h2>
+        <div class="form-group">
+            <label>Email:</label><br>
+            <input type="email" id="loginEmail" placeholder="admin@test.com">
+        </div>
+        <div class="form-group">
+            <label>Password:</label><br>
+            <input type="password" id="loginPassword" placeholder="123">
+        </div>
+        <button class="btn-login" onclick="login()">Sign In</button>
+        <button onclick="logout()" style="margin-left: 10px;">Logout</button>
+        <p id="login-status" style="font-weight: bold; margin-top: 10px;"></p>
+    </div>
+
+    <h2>Add New Article</h2>
+    <div style="border: 1px solid #aaa; padding: 15px; margin-bottom: 20px; border-radius: 5px;">
+        <div class="form-group">
+            <label>Name:</label><br>
+            <input type="text" id="nameInput" placeholder="e.g. Burger">
+        </div>
+        <div class="form-group">
+            <label>Price (RSD):</label><br>
+            <input type="number" id="priceInput" placeholder="e.g. 500">
+        </div>
+        <div class="form-group">
+            <label>Category ID:</label><br>
+            <input type="number" id="categoryInput" placeholder="e.g. 1" value="1">
+        </div>
+        <button class="btn-add" onclick="createArticle()">Add Article</button>
+    </div>
+    
+    <h2>Restaurant Menu</h2>
+    <div id="menu-list" style="margin-top: 15px;"></div>
+
+    <script>
+        // Функция для подготовки заголовков с токеном
+        function getAuthHeaders() {
+            const headers = { 'Content-Type': 'application/json' };
+            const token = localStorage.getItem('jwt_token');
+            if (token) {
+                headers['Authorization'] = 'Bearer ' + token;
+            }
+            return headers;
+        }
+
+        // Авторизация (получение токена)
+        function login() {
+            const email = document.getElementById('loginEmail').value;
+            const password = document.getElementById('loginPassword').value;
+
+            fetch('http://localhost:8080/api/auth/login', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ email: email, password: password })
+            })
+            .then(response => {
+                if (response.ok) {
+                    return response.json();
+                } else {
+                    throw new Error("Invalid email or password!");
+                }
+            })
+            .then(data => {
+                // Прячем токен в память браузера
+                localStorage.setItem('jwt_token', data.token);
+                document.getElementById('login-status').innerText = "Logged in successfully!";
+                document.getElementById('login-status').style.color = "green";
+                // Загружаем меню теперь, когда у нас есть пропуск
+                loadArticles(); 
+            })
+            .catch(error => {
+                document.getElementById('login-status').innerText = error.message;
+                document.getElementById('login-status').style.color = "red";
+            });
+        }
+
+        // Выход из аккаунта (удаление токена)
+        function logout() {
+            localStorage.removeItem('jwt_token');
+            document.getElementById('login-status').innerText = "Logged out.";
+            document.getElementById('login-status').style.color = "black";
+            document.getElementById('menu-list').innerHTML = ''; // Очищаем экран
+        }
+
+        // 1. Чтение блюд (GET) - теперь с токеном
+        function loadArticles() {
+            fetch('http://localhost:8080/api/articles', {
+                method: 'GET',
+                headers: getAuthHeaders()
+            })
+                .then(response => {
+                    if (response.status === 401 || response.status === 403) {
+                        document.getElementById('menu-list').innerHTML = '<p style="color: red;">Please log in to view the menu.</p>';
+                        throw new Error("Unauthorized");
+                    }
+                    return response.json();
+                })
+                .then(data => {
+                    const list = document.getElementById('menu-list');
+                    list.innerHTML = ''; 
+                    
+                    data.forEach(article => {
+                        list.innerHTML += `
+                            <div class="article-card">
+                                <div>
+                                    <strong>[ID: ${article.id}] ${article.name}</strong> — ${article.price} RSD 
+                                    <br><small>Category ID: ${article.categoryId}</small>
+                                </div>
+                                <button class="btn-delete" onclick="deleteArticle(${article.id})">Delete</button>
+                            </div>
+                        `;
+                    });
+                })
+                .catch(err => console.log(err));
+        }
+
+        // 2. Создание блюда (POST) - теперь с токеном
+        function createArticle() {
+            const name = document.getElementById('nameInput').value;
+            const price = document.getElementById('priceInput').value;
+            const categoryId = document.getElementById('categoryInput').value;
+
+            if (!name || !price || !categoryId) {
+                alert("Please fill all fields!");
+                return;
+            }
+
+            const newArticle = {
+                name: name,
+                price: parseFloat(price),
+                categoryId: parseInt(categoryId)
+            };
+
+            fetch('http://localhost:8080/api/articles', {
+                method: 'POST',
+                headers: getAuthHeaders(),
+                body: JSON.stringify(newArticle)
+            })
+            .then(response => {
+                if(response.ok) {
+                    document.getElementById('nameInput').value = '';
+                    document.getElementById('priceInput').value = '';
+                    loadArticles();
+                } else {
+                    alert("You don't have permission to do this! Log in first.");
+                }
+            });
+        }
+
+        // 3. Удаление блюда (DELETE) - теперь с токеном
+        function deleteArticle(id) {
+            fetch('http://localhost:8080/api/articles/' + id, {
+                method: 'DELETE',
+                headers: getAuthHeaders()
+            })
+            .then(response => {
+                if(response.ok) {
+                    loadArticles();
+                } else {
+                    alert("You don't have permission to delete this!");
+                }
+            });
+        }
+
+        // Пробуем загрузить меню при старте (если токен уже есть в памяти)
+        window.onload = loadArticles;
+    </script>
+</body>
+</html>
